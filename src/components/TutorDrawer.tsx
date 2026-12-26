@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import type { ActiveDocMeta, AiLogEntry, TutorMessage } from '../types.ts';
 import type { MemoryStore } from '../utils/memory.ts';
-import { buildAiHeaders, hasUserApiKey, parseAiErrorResponse } from '../utils/apiKey.ts';
+import { hasUserApiKey } from '../utils/apiKey.ts';
+import { AiClientError, tutorChat as fetchTutorChat } from '../services/aiClient.ts';
 import { MarkdownMath, MathText } from './MathText.tsx';
 
 interface TutorDrawerProps {
@@ -92,25 +93,15 @@ export const TutorDrawer: React.FC<TutorDrawerProps> = ({
 
     try {
       const docId = docMeta?.docId || 'default-doc';
-      const res = await fetch('/api/ai/tutor-chat', {
-        method: 'POST',
-        headers: buildAiHeaders(),
-        body: JSON.stringify({
-          docTitle: docMeta?.docTitle || docMeta?.fileName || '',
-          profile: memoryStore.getDocProfile(docId),
-          attachedText,
-          messages: nextHistory
-            .filter((m) => !m.isError)
-            .slice(-12)
-            .map((m) => ({ role: m.role, content: m.content })),
-        }),
+      const data = await fetchTutorChat({
+        docTitle: docMeta?.docTitle || docMeta?.fileName || '',
+        profile: memoryStore.getDocProfile(docId),
+        attachedText,
+        messages: nextHistory
+          .filter((m) => !m.isError)
+          .slice(-12)
+          .map((m) => ({ role: m.role, content: m.content })),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const parsed = parseAiErrorResponse(res.status, data);
-        if (parsed.shouldOpenKeyModal) onRequireApiKey(parsed.message);
-        throw new Error(parsed.message);
-      }
 
       onLogActivity({
         task: 'tutor-chat',
@@ -128,6 +119,9 @@ export const TutorDrawer: React.FC<TutorDrawerProps> = ({
         },
       ]);
     } catch (err) {
+      if (err instanceof AiClientError && err.shouldOpenKeyModal) {
+        onRequireApiKey(err.message);
+      }
       onLogActivity({
         task: 'tutor-chat',
         status: 'error',

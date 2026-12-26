@@ -447,13 +447,14 @@ export const PdfWorkspace = React.forwardRef<PdfWorkspaceHandle, PdfWorkspacePro
         const bytes = new Uint8Array(buffer);
         const fingerprint = computeBufferFingerprint(bytes);
 
+        const pdfjsBase = import.meta.env.VITE_APP_TARGET === 'extension' ? './pdfjs' : '/pdfjs';
         const loadingTask = pdfjsLib.getDocument({
           data: bytes,
-          cMapUrl: '/pdfjs/cmaps/',
+          cMapUrl: `${pdfjsBase}/cmaps/`,
           cMapPacked: true,
-          standardFontDataUrl: '/pdfjs/standard_fonts/',
-          iccUrl: '/pdfjs/iccs/',
-          wasmUrl: '/pdfjs/wasm/',
+          standardFontDataUrl: `${pdfjsBase}/standard_fonts/`,
+          iccUrl: `${pdfjsBase}/iccs/`,
+          wasmUrl: `${pdfjsBase}/wasm/`,
           enableXfa: true,
         });
         loadingTaskRef.current = loadingTask;

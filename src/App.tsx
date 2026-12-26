@@ -35,7 +35,8 @@ import {
   savePreferences,
 } from './utils/memory.ts';
 import { THOMAS_CALCULUS_PROFILE, isThomasCalculus } from './utils/prompts.ts';
-import { buildAiHeaders, hasUserApiKey, parseAiErrorResponse } from './utils/apiKey.ts';
+import { hasUserApiKey } from './utils/apiKey.ts';
+import { AiClientError, docProfile as fetchDocProfile } from './services/aiClient.ts';
 import { PdfWorkspace, type PdfWorkspaceHandle } from './components/PdfWorkspace.tsx';
 import { TranslatorCard } from './components/TranslatorCard.tsx';
 import { TutorDrawer } from './components/TutorDrawer.tsx';
@@ -280,20 +281,10 @@ export default function App() {
     setAnalyzingDoc(true);
     setDocProfileSource('جارٍ التحليل...');
     try {
-      const res = await fetch('/api/ai/doc-profile', {
-        method: 'POST',
-        headers: buildAiHeaders(),
-        body: JSON.stringify({
-          docTitle: activeDocMeta.docTitle,
-          sampleText: activeDocMeta.sampleText,
-        }),
+      const data = await fetchDocProfile({
+        docTitle: activeDocMeta.docTitle,
+        sampleText: activeDocMeta.sampleText,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const parsed = parseAiErrorResponse(res.status, data);
-        if (parsed.shouldOpenKeyModal) openApiKeyModal(parsed.message);
-        throw new Error(parsed.message);
-      }
       memoryStore.saveDocProfile(activeDocMeta.docId, data.profile);
       if (Array.isArray(data.profile?.key_terminology)) {
         memoryStore.learnGlossaryTerms(
@@ -317,6 +308,9 @@ export default function App() {
         elapsedMs: data.elapsedMs || Math.max(1, Date.now() - t0),
       });
     } catch (err) {
+      if (err instanceof AiClientError && err.shouldOpenKeyModal) {
+        openApiKeyModal(err.message);
+      }
       setDocProfileSource('تعذر التحليل');
       recordSessionLog({
         task: 'doc-profile',

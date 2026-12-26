@@ -16,7 +16,13 @@ import type {
   TranslationDetails,
 } from '../types.ts';
 import type { MemoryStore } from '../utils/memory.ts';
-import { buildAiHeaders, hasUserApiKey, parseAiErrorResponse } from '../utils/apiKey.ts';
+import { hasUserApiKey } from '../utils/apiKey.ts';
+import {
+  AiClientError,
+  alignWord as fetchAlignWord,
+  explainDetails as fetchExplainDetails,
+  translate as fetchTranslate,
+} from '../services/aiClient.ts';
 import { InteractiveArabicMath, MathText } from './MathText.tsx';
 
 interface TranslatorCardProps {
@@ -190,35 +196,17 @@ export const TranslatorCard: React.FC<TranslatorCardProps> = ({
     const continuity = memoryStore.getContinuity(docId);
     const profile = memoryStore.getDocProfile(docId);
 
-    fetch('/api/ai/translate', {
-      method: 'POST',
-      headers: buildAiHeaders(),
-      body: JSON.stringify({
-        text: selection.text,
-        contextSnippet: selection.contextSnippet,
-        docTitle,
-        profile,
-        glossary: glossary.map((g) => ({
-          term: g.term,
-          contextual_meaning: g.contextual_meaning,
-        })),
-        continuity: continuity.map((c) => ({ en: c.en, ar: c.ar })),
-      }),
+    fetchTranslate({
+      text: selection.text,
+      contextSnippet: selection.contextSnippet,
+      docTitle,
+      profile,
+      glossary: glossary.map((g) => ({
+        term: g.term,
+        contextual_meaning: g.contextual_meaning,
+      })),
+      continuity: continuity.map((c) => ({ en: c.en, ar: c.ar })),
     })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          const parsed = parseAiErrorResponse(res.status, data);
-          const err = new Error(parsed.message) as Error & {
-            shouldOpenKeyModal?: boolean;
-            isKeyIssue?: boolean;
-          };
-          err.shouldOpenKeyModal = parsed.shouldOpenKeyModal;
-          err.isKeyIssue = parsed.isKeyIssue;
-          throw err;
-        }
-        return data;
-      })
       .then((data) => {
         if (token !== translateTokenRef.current) return;
         memoryStore.setCached(docId, 't', selection.text, { t: data.translation });
@@ -241,19 +229,19 @@ export const TranslatorCard: React.FC<TranslatorCardProps> = ({
       })
       .catch((err) => {
         if (token !== translateTokenRef.current) return;
-        const typedErr = err as Error & { shouldOpenKeyModal?: boolean; isKeyIssue?: boolean };
+        const isClientErr = err instanceof AiClientError;
         setLoading(false);
         setSpeedLabel('تعذر');
-        setError(typedErr instanceof Error ? typedErr.message : 'حدث خطأ أثناء الترجمة.');
-        setErrorIsKeyIssue(Boolean(typedErr?.isKeyIssue));
+        setError(err instanceof Error ? err.message : 'حدث خطأ أثناء الترجمة.');
+        setErrorIsKeyIssue(isClientErr ? err.isKeyIssue : false);
         onLogActivity({
           task: 'translate',
           status: 'error',
           winner: null,
           elapsedMs: Math.max(1, Date.now() - t0),
         });
-        if (typedErr?.shouldOpenKeyModal) {
-          onRequireApiKey(typedErr.message);
+        if (isClientErr && err.shouldOpenKeyModal) {
+          onRequireApiKey(err.message);
         }
       });
   }, [visible, selection?.text, selection?.pageNum, docMeta?.docId]);
@@ -303,24 +291,14 @@ export const TranslatorCard: React.FC<TranslatorCardProps> = ({
     setDetailsLoading(true);
     setDetailsSpeed(simplify ? 'جارٍ التبسيط...' : 'جارٍ التحليل...');
     try {
-      const res = await fetch('/api/ai/explain-details', {
-        method: 'POST',
-        headers: buildAiHeaders(),
-        body: JSON.stringify({
-          text: selection.text,
-          translation,
-          contextSnippet: selection.contextSnippet,
-          docTitle,
-          profile: memoryStore.getDocProfile(docId),
-          simplify,
-        }),
+      const data = await fetchExplainDetails({
+        text: selection.text,
+        translation,
+        contextSnippet: selection.contextSnippet,
+        docTitle,
+        profile: memoryStore.getDocProfile(docId),
+        simplify,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const parsed = parseAiErrorResponse(res.status, data);
-        if (parsed.shouldOpenKeyModal) onRequireApiKey(parsed.message);
-        throw new Error(parsed.message);
-      }
       if (token !== detailsTokenRef.current) return;
 
       if (!simplify) {
@@ -340,6 +318,9 @@ export const TranslatorCard: React.FC<TranslatorCardProps> = ({
       onMemoryChanged();
     } catch (err) {
       if (token !== detailsTokenRef.current) return;
+      if (err instanceof AiClientError && err.shouldOpenKeyModal) {
+        onRequireApiKey(err.message);
+      }
       setDetailsSpeed('تعذر التحليل');
       onLogActivity({
         task: simplify ? 'simplify-details' : 'explain-details',
@@ -400,21 +381,11 @@ export const TranslatorCard: React.FC<TranslatorCardProps> = ({
     }
     const t0 = Date.now();
     try {
-      const res = await fetch('/api/ai/align-word', {
-        method: 'POST',
-        headers: buildAiHeaders(),
-        body: JSON.stringify({
-          arabicPhrase,
-          englishSource: selection.text,
-          arabicTranslation: translation,
-        }),
+      const data = await fetchAlignWord({
+        arabicPhrase,
+        englishSource: selection.text,
+        arabicTranslation: translation,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const parsed = parseAiErrorResponse(res.status, data);
-        if (parsed.shouldOpenKeyModal) onRequireApiKey(parsed.message);
-        throw new Error(parsed.message);
-      }
       if (token !== alignTokenRef.current) return;
       setMatchEn(data.en || '');
       setMatchNote(data.note || '');
@@ -426,6 +397,9 @@ export const TranslatorCard: React.FC<TranslatorCardProps> = ({
       });
     } catch (err) {
       if (token !== alignTokenRef.current) return;
+      if (err instanceof AiClientError && err.shouldOpenKeyModal) {
+        onRequireApiKey(err.message);
+      }
       setMatchEn('');
       setMatchNote(err instanceof Error ? err.message : 'تعذر تحديد المقابل.');
       onLogActivity({

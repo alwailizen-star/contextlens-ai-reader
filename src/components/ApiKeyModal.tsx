@@ -10,13 +10,12 @@ import {
   X,
 } from 'lucide-react';
 import {
-  buildAiHeaders,
   clearUserApiKey,
   getUserApiKey,
   isPlausibleGeminiKey,
-  parseAiErrorResponse,
   setUserApiKey,
 } from '../utils/apiKey.ts';
+import { isExtensionMode, verifyKey } from '../services/aiClient.ts';
 
 interface ApiKeyModalProps {
   open: boolean;
@@ -109,19 +108,17 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     setTesting(true);
     setStatus({ kind: 'idle', text: '' });
     try {
-      const res = await fetch('/api/ai/verify-key', {
-        method: 'POST',
-        headers: buildAiHeaders(clean),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.valid) {
-        const parsed = parseAiErrorResponse(res.status, data);
-        setStatus({ kind: 'error', text: parsed.message });
+      const data = await verifyKey(clean);
+      if (!data?.valid) {
+        setStatus({ kind: 'error', text: 'مفتاح Gemini API غير صالح. يرجى التحقق منه.' });
         return;
       }
       setStatus({ kind: 'success', text: 'المفتاح صالح ويعمل بنجاح. يمكنك الضغط على حفظ.' });
-    } catch {
-      setStatus({ kind: 'error', text: 'تعذر الاتصال بالخادم لاختبار المفتاح. حاول مرة أخرى.' });
+    } catch (err) {
+      setStatus({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'تعذر الاتصال لاختبار المفتاح. حاول مرة أخرى.',
+      });
     } finally {
       setTesting(false);
     }
@@ -215,7 +212,15 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
               aria-hidden="true"
             />
             <p className="m-0">
-              يُحفظ مفتاحك داخل متصفحك فقط (<code>localStorage</code>) ولا يُخزَّن على الخادم. يُرسَل فقط عبر ترويسة الطلب لتنفيذ طلباتك الخاصة، ويمكنك مسحه في أي وقت.
+              {isExtensionMode() ? (
+                <>
+                  يُحفظ مفتاحك داخل التخزين المحلي لإضافة المتصفح فقط، وتُرسَل الطلبات مباشرة من المتصفح إلى Gemini API من Google دون أي خادم وسيط، ويمكنك مسحه في أي وقت.
+                </>
+              ) : (
+                <>
+                  يُحفظ مفتاحك داخل متصفحك فقط (<code>localStorage</code>) ولا يُخزَّن على الخادم. يُرسَل فقط عبر ترويسة الطلب لتنفيذ طلباتك الخاصة، ويمكنك مسحه في أي وقت.
+                </>
+              )}
             </p>
           </div>
 
