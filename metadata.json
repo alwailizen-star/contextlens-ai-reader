@@ -1,0 +1,6 @@
+{
+  "name": "ContextLens AI Reader",
+  "description": "Contextual PDF reader and engineering calculus study workspace with Arabic translation, interactive word alignment, KaTeX math rendering, and AI tutor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
